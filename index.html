@@ -59,6 +59,10 @@ label small{display:block;color:var(--ink2);font-size:12px;margin-bottom:3px}
 details{font-size:13px;color:var(--ink2)}summary{cursor:pointer;font-weight:600;color:var(--pinkd)}
 .dm{display:flex;gap:8px;align-items:center;padding:7px 0;border-top:1px dashed var(--line);font-size:14px}.dm .t{flex:1}
 #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 18px;border-radius:99px;font-size:14px;opacity:0;transition:opacity .25s;pointer-events:none}#toast.on{opacity:1}
+.fbtn{display:inline-flex;align-items:center;justify-content:center;gap:6px;font:600 14px 'Be Vietnam Pro',sans-serif;color:#fff;background:var(--pink);border-radius:12px;padding:9px 14px;cursor:pointer;box-shadow:0 3px 0 var(--pinkd);min-height:40px;user-select:none}.fbtn:active{transform:translateY(2px);box-shadow:0 1px 0 var(--pinkd)}
+.sg{grid-column:1/-1;background:#fff;border:1.5px solid var(--line);border-radius:12px;max-height:240px;overflow:auto;display:none}.sg.on{display:block}
+.sgh{font:700 11px 'Be Vietnam Pro';color:var(--ink2);padding:6px 10px;background:var(--paper)}.sgm{font-size:12px;color:var(--ink2);padding:8px 10px}
+.sgi{display:flex;justify-content:space-between;gap:8px;padding:8px 10px;border-top:1px solid var(--line);cursor:pointer;font-size:13px}.sgi:hover{background:var(--soft)}.sgi span{color:var(--ink2);font-size:12px;white-space:nowrap}
 @media(max-width:520px){h1{font-size:23px}.num{font-size:26px}}
 </style>
 </head>
@@ -115,7 +119,7 @@ async function fbReq(p,method,body){const t=await fbTok();let r;try{r=await fetc
  if(!r.ok){let m='';try{m=(await r.json()).error||''}catch(e){}throw new Error(r.status==401||r.status==403?'Firebase từ chối ghi/đọc ('+(m||r.status)+'). Rules phải ghi đúng email đăng nhập và đã bấm Publish.':'Firebase lỗi HTTP '+r.status+(m?': '+m:''))}return r.json()}
 async function fbTest(){FB.msg='';FB.info='Đang kiểm tra…';render();try{const v=Date.now();await fbReq('/_test','PUT',{v});const r=await fbReq('/_test','GET');if(!r||r.v!==v)throw new Error('Ghi được nhưng đọc lại không khớp.');await fbReq('/_test','DELETE');FB.info='✅ Ghi và đọc Firebase thành công'}catch(e){FB.info='';FB.msg=e.message}render()}
 const fbSoon=()=>{if(FB.st=='off')return;if(FB_API_KEY&&!fbS()){FB.st='idle';fbChip();return}FB.st='saving';clearTimeout(FB.t);FB.t=setTimeout(fbFlush,700);fbChip()};
-async function fbFlush(){const ks=[...fbQ];fbQ.clear();try{for(const k of ks){if(k=='@p')await fbReq('/profile','PUT',S.profile);else if(k=='@m')await fbReq('/meta','PUT',{seen:Date.now(),app:'wl'});else if(S.days[k]&&!S.days[k].sample)await fbReq('/days/'+k,'PUT',S.days[k])}FB.st='ok';FB.msg='';FB.last=Date.now();fbChip()}catch(e){ks.forEach(k=>fbQ.add(k));FB.st='error';FB.msg=e.message;render()}}
+async function fbFlush(){const ks=[...fbQ];fbQ.clear();try{const dk=ks.filter(k=>k[0]!='@'&&S.days[k]&&!S.days[k].sample);if(dk.length>3){const o={};dk.forEach(k=>o[k]=S.days[k]);await fbReq('/days','PATCH',o)}for(const k of ks){if(k=='@p')await fbReq('/profile','PUT',S.profile);else if(k=='@m')await fbReq('/meta','PUT',{seen:Date.now(),app:'wl'});else if(dk.length<=3&&S.days[k]&&!S.days[k].sample)await fbReq('/days/'+k,'PUT',S.days[k])}FB.st='ok';FB.msg='';FB.last=Date.now();fbChip()}catch(e){ks.forEach(k=>fbQ.add(k));FB.st='error';FB.msg=e.message;render()}}
 const norm=d=>{d.meals=d.meals||{};for(const m of MEALS)d.meals[m[0]]=d.meals[m[0]]||[];d.chk=d.chk||{};d.steps=d.steps||0;if(d.w===undefined)d.w=null;return d};
 async function fbPull(){if(FB.st=='off')return;if(FB_API_KEY&&!fbS()){FB.st='idle';fbChip();return}FB.st='saving';fbChip();try{const r=await fbReq('','GET')||{};
  if(r.days){for(const k of Object.keys(S.days))if(S.days[k].sample&&!r.days[k])delete S.days[k];S.sample=false;
@@ -126,8 +130,9 @@ async function fbPull(){if(FB.st=='off')return;if(FB_API_KEY&&!fbS()){FB.st='idl
  save(cur,false);await fbFlush();render()}catch(e){FB.st='error';FB.msg=e.message;render()}}
 /* ---- YAZIO qua backend trung gian (chỉ ĐỌC; trình duyệt KHÔNG gọi YAZIO, KHÔNG giữ mật khẩu/token YAZIO) ---- */
 let BK=JSON.parse(localStorage.getItem('wl_backend')||'{}');
-const YZ={st:BK.url?'idle':'off',msg:'',last:{}},YT={off:'Chưa cấu hình backend',idle:'Chưa kết nối',connected:'Connected',syncing:'Syncing…',synced:'Synced',error:'Error'};
-async function yzApi(p,method='GET'){if(!BK.url)throw new Error('Chưa nhập địa chỉ backend.');let r;try{r=await fetch(BK.url.replace(/\/$/,'')+p,{method,headers:{'x-app-key':BK.key||''}})}catch(e){throw new Error('Không kết nối được backend.')}let j={};try{j=await r.json()}catch(e){}if(!r.ok)throw new Error(j.error||'Backend lỗi HTTP '+r.status);return j}
+const YZ={st:BK.url?'idle':'off',msg:'',last:{},prog:'',info:''},YT={off:'Chưa cấu hình backend',idle:'Chưa kết nối',connected:'Connected',syncing:'Syncing…',synced:'Synced',error:'Error'};
+async function yzApi(p,method='GET'){if(!BK.url)throw new Error('Chưa nhập địa chỉ backend.');const h={};if(BK.key)h['x-app-key']=BK.key;if(FB_API_KEY&&fbS()){try{h.Authorization='Bearer '+await fbTok()}catch(e){}}
+ const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),90000);let r;try{r=await fetch(BK.url.replace(/\/$/,'')+p,{method,headers:h,signal:ac.signal})}catch(e){clearTimeout(tm);throw new Error(e.name=='AbortError'?'Backend phản hồi quá lâu (gói miễn phí của Render cần khoảng 1 phút để thức dậy, hãy thử lại).':'Không kết nối được backend.')}clearTimeout(tm);let j={};try{j=await r.json()}catch(e){}if(!r.ok)throw new Error(j.error||'Backend lỗi HTTP '+r.status);return j}
 async function yzConnect(){YZ.st='syncing';YZ.msg='';render();try{await yzApi('/api/yazio/connect','POST');YZ.st='connected'}catch(e){YZ.st='error';YZ.msg=e.message}render()}
 async function yzSync(k=cur,quiet){YZ.st='syncing';YZ.msg='';if(!quiet)render();try{const j=await yzApi('/api/yazio/diary?date='+k);applyYazio(k,j);YZ.last[k]=Date.now();YZ.st='synced'}catch(e){YZ.st='error';YZ.msg=e.message}render()}
 async function yzWeek(){for(let i=0;i<7;i++){await yzSync(add(cur,-i),true);if(YZ.st=='error')break}}
@@ -137,7 +142,23 @@ function applyYazio(k,j){if(!j||!Array.isArray(j.items))throw new Error('Backend
  for(const x of j.items){if(seen.has(x.yazioId))continue;seen.add(x.yazioId);const mk=MEALS.some(m=>m[0]==x.meal)?x.meal:'p';
   d.meals[mk].push({id:'y:'+x.yazioId,src:'yazio',yid:x.yazioId,n:x.name||'Món từ YAZIO',q:x.qty||'',k:+x.kcal||0,p:+x.p||0,c:+x.c||0,f:+x.f||0,inc:!!x.incomplete||!x.meal||x.kcal==null,photo:''})}
  for(const m of MEALS){const L=d.meals[m[0]],Y=L.filter(x=>x.src=='yazio');for(const x of L)if(!x.src){if(Y.some(y=>nm(y.n)==nm(x.n)&&Math.abs(y.k-x.k)<=3))x.dup=true;else delete x.dup}}
+ if(typeof j.steps==='number'&&j.steps>0&&(!d.steps||d.stepsSrc==='yazio')){d.steps=Math.round(j.steps);d.stepsSrc='yazio'}
  save(k)}
+async function yzAll(){const from=S.profile.yzFrom||'2025-01-01',to=iso(new Date());
+ if(!confirm('Đồng bộ toàn bộ từ '+from+' đến nay (tổng calories, bước chân, cân nặng)?\nChỉ điền vào ngày chưa có dữ liệu; cân nặng và bước chân bạn nhập tay được giữ nguyên.'))return;
+ const P=t=>{YZ.prog=t;const e=$('#yzprog');if(e)e.textContent=t},st={n:0,s:0,w:0,i:0},touched=new Set(),commit=()=>{for(const k of touched){S.days[k].u=Date.now();delete S.days[k].sample;fbQ.add(k)}touched.clear();save(cur,false);fbSoon()};
+ YZ.st='syncing';YZ.msg='';YZ.info='';YZ.prog='Bắt đầu…';render();
+ try{P('1/4 Đang lấy tổng calories từng ngày…');const nu=await yzApi(`/api/yazio/nutrients?start=${from}&end=${to}`);
+  for(const x of nu.days||[]){if(!(x.kcal>0))continue;const d=day(x.date);if(MEALS.some(m=>d.meals[m[0]].length))continue;d.meals.p.push({id:'ys:'+x.date,src:'yazio',yid:'ys:'+x.date,n:'Tổng ngày từ YAZIO (chưa có chi tiết món)',q:'',k:x.kcal,p:x.p,c:x.c,f:x.f,inc:true,photo:''});touched.add(x.date);st.n++}
+  P('2/4 Đang lấy bước chân…');const sp=await yzApi(`/api/yazio/steps?start=${from}&end=${to}`);
+  for(const x of sp.days||[]){if(!(x.steps>0))continue;const d=day(x.date);if(!d.steps||d.stepsSrc==='yazio'){d.steps=Math.round(x.steps);d.stepsSrc='yazio';touched.add(x.date);st.s++}}
+  let end=to,g=0;while(end&&g++<20){P('3/4 Đang lấy cân nặng… ('+st.w+' lần cân)');const r=await yzApi(`/api/yazio/weights?start=${from}&end=${end}&limit=60`);
+   for(const w of r.items||[]){const d=day(w.date);if(d.w==null||d.wsrc==='yazio'){d.w=Math.round(w.value*10)/10;d.wsrc='yazio';touched.add(w.date);st.w++}}end=r.next}
+  commit();
+  for(let i=0;i<14;i++){const k=add(to,-i);P(`4/4 Đang lấy chi tiết từng món (${i+1}/14 ngày gần nhất)…`);applyYazio(k,await yzApi('/api/yazio/diary?date='+k));st.i++}
+  YZ.st='synced';YZ.last[cur]=Date.now();YZ.info=`Xong: ${st.n} ngày có tổng calories mới, ${st.s} ngày bước chân, ${st.w} lần cân, chi tiết món cho ${st.i} ngày gần nhất.`}
+ catch(e){commit();YZ.st='error';YZ.msg=e.message+' Dữ liệu đã lấy được trước đó vẫn được giữ.'}
+ YZ.prog='';render()}
 function syncCard(){const lt=YZ.last[cur]?new Date(YZ.last[cur]).toLocaleTimeString('vi-VN'):'chưa có',fs=FB_API_KEY&&!fbS(),off=YZ.st=='off'?'disabled':'';
  return `<div class="card"><h2>☁️ Đồng bộ dữ liệu</h2><div class="row"><span class="chip" id="fbchip">☁️ Firebase: ${fbText()}</span>${FB.info?`<span style="color:var(--ok);font-size:13px;font-weight:600">${esc(FB.info)}</span>`:''}</div>
  ${FB.msg?`<div style="color:var(--chili);font-size:13px;margin:2px 0 6px">⚠️ ${esc(FB.msg)}</div>`:''}
@@ -146,7 +167,9 @@ function syncCard(){const lt=YZ.last[cur]?new Date(YZ.last[cur]).toLocaleTimeStr
  <div class="row"><span class="chip" style="background:${YZ.st=='error'?'#ffe3e1':YZ.st=='synced'?'#dff3e4':'var(--soft)'}">🥗 YAZIO: ${YT[YZ.st]}</span><span style="font-size:13px;color:var(--ink2)">Ngày ${dm(cur)} · đồng bộ gần nhất: ${lt}</span></div>
  ${YZ.msg?`<div style="color:var(--chili);font-size:13px;margin:4px 0">${esc(YZ.msg)}</div>`:''}
  <div class="nav"><button class="pri" data-a="yzc" ${off}>Connect YAZIO</button><button data-a="yzs" ${off}>Sync Now</button><button data-a="yzw" ${off}>Sync 7 ngày</button></div>
- <details data-k="bk" ${OPEN.has('bk')?'open':''} style="margin-top:10px"><summary>Cấu hình backend YAZIO</summary><div class="grid" style="margin-top:8px"><label><small>Địa chỉ backend</small><input data-bk="url" value="${esc(BK.url||'')}" placeholder="http://localhost:8787"></label><label><small>Khóa ứng dụng (APP_KEY)</small><input type="password" data-bk="key" value="${esc(BK.key||'')}"></label></div><div style="font-size:12px;color:var(--ink2);margin-top:6px">Tài khoản YAZIO chỉ nằm trong file .env trên server, không nhập vào trang này.</div></details></div>`}
+ <div class="nav" style="margin-top:8px;align-items:flex-end"><label style="flex:1;min-width:150px"><small>Đồng bộ toàn bộ từ ngày</small><input type="date" data-p="yzFrom" value="${esc(S.profile.yzFrom||'2025-01-01')}"></label><button class="pri" data-a="yza" ${off}>⏳ Sync toàn bộ (all time)</button></div>
+ ${YZ.prog?`<div id="yzprog" style="font-size:13px;color:var(--pinkd);font-weight:600;margin-top:6px">${esc(YZ.prog)}</div>`:''}${YZ.info?`<div style="font-size:13px;color:var(--ok);margin-top:6px;font-weight:600">${esc(YZ.info)}</div>`:''}
+ <details data-k="bk" ${OPEN.has('bk')?'open':''} style="margin-top:10px"><summary>Cấu hình backend YAZIO</summary><div class="grid" style="margin-top:8px"><label><small>Địa chỉ backend</small><input data-bk="url" value="${esc(BK.url||'')}" placeholder="http://localhost:8787"></label><label><small>APP_KEY (chỉ khi chạy backend trên máy bạn; dùng Render thì để trống)</small><input type="password" data-bk="key" value="${esc(BK.key||'')}"></label></div><div style="font-size:12px;color:var(--ink2);margin-top:6px">Tài khoản YAZIO chỉ nằm trong biến môi trường trên server. Backend trên Render xác thực bằng đăng nhập Firebase ở thẻ này.</div></details></div>`}
 let S=load(),cur=iso(new Date()),range='month',tab=null,ED={};
 const day=k=>S.days[k]||(S.days[k]=blank());
 const all=d=>[].concat(...MEALS.map(m=>d.meals[m[0]])).filter(x=>!x.dup);
@@ -169,12 +192,48 @@ function wchart(){const P=S.profile,ks=Object.keys(S.days).filter(k=>S.days[k].w
  const pl=p=>p.map(q=>X(q[0]).toFixed(1)+','+Y(q[1]).toFixed(1)).join(' ');
  return `<svg viewBox="0 0 ${W} ${H}" width="100%">${g}<polyline points="${pl(ep)}" fill="none" stroke="#bf4c73" stroke-width="2.5" stroke-dasharray="6 5"/>${ap.length>1?`<polyline points="${pl(ap)}" fill="none" stroke="#ff6699" stroke-width="3"/>`:''}${ap.map(q=>`<circle cx="${X(q[0])}" cy="${Y(q[1])}" r="4" fill="#ff6699" stroke="#fff" stroke-width="1.5"/>`).join('')}</svg>`}
 function menuFor(tb){const w=x=>DISH.filter(h=>h.m==x&&(h.w=='both'||h.w==tb)),n=Math.floor(parse(cur)/864e5),pk=(l,i)=>l[(n+i)%l.length],t=w('t');return[['s',pk(w('s'),0)],['t',pk(t,0)],['o',pk(t,1)],['p',pk(w('p'),0)]]}
+/* ---- Biểu đồ calories theo tuần (T2 → CN) ---- */
+let WO=0;
+function wkcard(){const base=add(cur,7*WO),mon=add(base,-((parse(base).getDay()+6)%7)),ds=[...Array(7)].map((_,i)=>add(mon,i)),vs=ds.map(k=>S.days[k]?tot(S.days[k]).k:0),
+ mx=Math.max(CAL*1.25,...vs)*1.08,W=640,H=260,L=46,R=14,T=24,B=46,bw=(W-L-R)/7,Y=v=>T+(1-v/mx)*(H-T-B),nm=['T2','T3','T4','T5','T6','T7','CN'],lg=vs.filter(v=>v>0),avg=lg.length?lg.reduce((a,b)=>a+b,0)/lg.length:0,ov=vs.filter(v=>v>CAL).length;
+ let g='';for(let i=0;i<=4;i++){const v=mx*i/4;g+=`<line x1="${L}" x2="${W-R}" y1="${Y(v)}" y2="${Y(v)}" stroke="rgba(64,28,46,.12)"/><text x="${L-6}" y="${Y(v)+4}" text-anchor="end" font-size="11" fill="#7c4f63">${nf(v)}</text>`}
+ ds.forEach((k,i)=>{const x=L+i*bw+bw*.18,w=bw*.64,v=vs[i],y=Y(v);g+=`<g data-a="pick:${k}" style="cursor:pointer"><rect x="${L+i*bw}" y="${T}" width="${bw}" height="${H-T-B+34}" fill="transparent"/>${v?`<rect x="${x}" y="${y}" width="${w}" height="${H-B-y}" rx="6" fill="${v>CAL?'#c2504f':'#ff6699'}"${k==cur?' stroke="#401c2e" stroke-width="2"':''}/><text x="${x+w/2}" y="${y-5}" text-anchor="middle" font-size="11" font-weight="700" fill="#401c2e">${nf(v)}</text>`:`<text x="${x+w/2}" y="${H-B-5}" text-anchor="middle" font-size="11" fill="#7c4f63">–</text>`}<text x="${x+w/2}" y="${H-26}" text-anchor="middle" font-size="12" font-weight="${k==cur?800:600}" fill="#401c2e">${nm[i]}</text><text x="${x+w/2}" y="${H-11}" text-anchor="middle" font-size="10" fill="#7c4f63">${dm(k)}</text></g>`});
+ g+=`<line x1="${L}" x2="${W-R}" y1="${Y(CAL)}" y2="${Y(CAL)}" stroke="#bf4c73" stroke-width="2" stroke-dasharray="7 5"/><text x="${W-R}" y="${Y(CAL)-5}" text-anchor="end" font-size="11" font-weight="700" fill="#bf4c73">Mức chuẩn ${nf(CAL)} kcal</text>`;
+ return `<div class="card"><div class="top"><h2>📊 Calories theo tuần</h2><div class="nav"><button class="sm" data-a="wk:-1">‹ Tuần trước</button><button class="sm" data-a="wk:0">Tuần của ngày đang chọn</button><button class="sm" data-a="wk:1">Tuần sau ›</button></div></div><div style="font-size:13px;color:var(--ink2);margin-bottom:6px">${dm(mon)} – ${dm(ds[6])} · trung bình ngày có ghi: <b>${nf(avg)}</b> kcal · <b>${ov}</b> ngày vượt mức. Bấm vào cột để xem ngày đó.</div><svg viewBox="0 0 ${W} ${H}" width="100%">${g}</svg></div>`}
+/* ---- Tra cứu dinh dưỡng khi nhập món ----
+   Nguồn: (1) bảng món Việt tự soạn, giá trị ƯỚC TÍNH trên 100g; (2) món bạn đã nhập trước đó; (3) Open Food Facts (sản phẩm đóng gói, tìm qua mạng). */
+const VF=[['Cơm trắng (chín)',130,2.7,28,.3,150],['Cơm gạo lứt (chín)',123,2.7,26,1,150],['Xôi trắng (chín)',130,2.6,28,.7,150],['Cháo trắng',45,1,9.5,.2,300],['Bún tươi (chín)',110,1.7,25,.2,200],['Bánh phở / hủ tiếu (chín)',109,.9,25,.2,200],['Mì gói (khô, cả gói)',450,9,62,18,75],['Bánh mì trắng',265,9,49,3.2,60],['Khoai lang luộc',86,1.6,20,.1,100],['Khoai tây luộc',87,1.9,20,.1,150],['Ngô luộc',96,3.4,21,1.5,150],['Yến mạch (khô)',389,17,66,7,40],
+['Trứng gà luộc / hấp',155,12.6,1.1,10.6,55],['Trứng ốp la (ít dầu)',196,13.6,.8,15,60],['Ức gà (chín, bỏ da)',165,31,0,3.6,120],['Đùi gà (chín, bỏ da)',209,26,0,11,120],['Thịt gà luộc (cả da)',215,25,0,12,100],['Thịt lợn nạc (chín)',190,29,0,8,100],['Thịt lợn băm nạc (chín)',200,25,0,10,80],['Thịt bò nạc (chín)',180,29,0,6,100],['Đậu phụ (đậu hũ trắng)',95,10,1.5,5.5,100],['Đậu phụ chiên',271,17,9,20,60],['Sữa chua không đường',61,3.5,4.7,3.3,100],['Sữa tươi không đường',61,3.2,4.8,3.3,200],['Sữa đậu nành không đường',33,2.9,1.7,1.6,200],['Đậu phộng rang',585,24,21,50,20],
+['Rau muống luộc',22,2.6,3,.3,150],['Cải ngọt / cải xanh luộc',15,1.6,2.2,.2,150],['Bắp cải luộc',23,1.3,5.5,.1,150],['Súp lơ luộc',23,1.8,4.1,.5,150],['Bí xanh (bí đao)',13,.4,3,.2,200],['Bí đỏ hấp / luộc',20,.7,4.9,.1,150],['Su su',19,.8,4.5,.1,200],['Dưa chuột',15,.7,3.6,.1,100],['Cà chua',18,.9,3.9,.2,100],['Cà rốt luộc',35,.8,8,.2,80],['Rau cần',16,.7,3,.2,100],['Rau mồng tơi luộc',19,1.8,3.4,.3,100],
+['Chuối',89,1.1,23,.3,100],['Táo',52,.3,14,.2,150],['Cam',47,.9,12,.1,150],['Ổi',68,2.6,14,1,150],['Dưa hấu',30,.6,7.6,.2,200],['Thanh long',60,1.2,13,0,150],['Xoài chín',60,.8,15,.4,150],['Đu đủ chín',43,.5,11,.3,150],['Bưởi',38,.8,9.6,0,150],
+['Dầu ăn (1 muỗng cà phê = 5g)',884,0,0,100,5],['Nước mắm',35,5,3.6,0,10],['Cà phê đen không đường',2,.1,0,0,200],['Cà phê sữa đá (1 ly)',72,1.5,12,2,250],['Trà sữa trân châu (1 ly)',75,1,14,2,500],['Nước ngọt có ga',42,0,10.6,0,330],
+['Phở bò (1 tô)',96,4.9,12.2,2.4,450],['Phở gà (1 tô)',89,5.3,11.5,1.6,450],['Bún chả (1 suất)',144,6.2,15.5,6.2,450],['Bánh cuốn nhân thịt (1 đĩa)',165,5.5,27,3.5,200],['Cơm tấm sườn (1 đĩa)',167,7.6,21.8,5.6,450],['Canh bí xanh thịt băm (1 bát)',27,2,2,1.4,300]];
+const FOOD={},SUG={},STM={};
+const nrm=s=>String(s||'').toLowerCase().replace(/đ/g,'d').normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+function localFoods(q){const n=nrm(q).trim(),ws=n.split(/\s+/).filter(Boolean);if(!ws.length)return[];const ok=t=>ws.every(w=>t.includes(w)),rank=t=>t.startsWith(n)?0:t.includes(n)?1:2,out=[],seen=new Set();
+ for(const k of Object.keys(S.days).sort().reverse())for(const m of MEALS)for(const x of S.days[k].meals[m[0]]||[]){const t=nrm(x.n);if(!x.src&&!seen.has(t)&&ok(t)){seen.add(t);out.push({t:'r',n:x.n,q:x.q||'',k:x.k,p:x.p,c:x.c||0,f:x.f||0})}}
+ const rc=out.slice(0,4),vf=VF.map(x=>({t:'v',n:x[0],k:x[1],p:x[2],c:x[3],f:x[4],g:x[5]})).filter(x=>ok(nrm(x.n))).sort((a,b)=>rank(nrm(a.n))-rank(nrm(b.n))).slice(0,8);return rc.concat(vf)}
+async function offSearch(q){try{const r=await fetch('https://world.openfoodfacts.org/cgi/search.pl?search_simple=1&action=process&json=1&page_size=8&fields=product_name,brands,nutriments&search_terms='+encodeURIComponent(q));const j=await r.json();
+ return(j.products||[]).filter(p=>p.product_name&&p.nutriments&&typeof p.nutriments['energy-kcal_100g']==='number').map(p=>({t:'o',n:p.product_name+(p.brands?' · '+String(p.brands).split(',')[0]:''),k:p.nutriments['energy-kcal_100g'],p:p.nutriments.proteins_100g||0,c:p.nutriments.carbohydrates_100g||0,f:p.nutriments.fat_100g||0,g:100}))}catch(e){return null}}
+function sgPaint(k,q,off){const L=localFoods(q);SUG[k]=L.concat(Array.isArray(off)?off:[]);const H={v:'Thực phẩm và món Việt (ước tính trên 100g)',r:'Món bạn đã nhập gần đây',o:'Open Food Facts (sản phẩm đóng gói, trên 100g)'};let h='',last='';
+ SUG[k].forEach((x,i)=>{if(x.t!==last){h+=`<div class="sgh">${H[x.t]}</div>`;last=x.t}h+=`<div class="sgi" data-k="${k}" data-i="${i}"><b>${esc(x.n)}</b><span>${x.t=='r'?(esc(x.q)||'khẩu phần đã lưu')+' · ':''}${nf(x.k)} kcal${x.t=='r'?'':' /100g'}</span></div>`});
+ if(off===undefined&&q.length>=3)h+='<div class="sgm">Đang tìm thêm trên Open Food Facts…</div>';else if(off===null)h+='<div class="sgm">Không kết nối được Open Food Facts, vẫn dùng được bảng món Việt.</div>';
+ if(!SUG[k].length&&!h)h='<div class="sgm">Không thấy món phù hợp, hãy nhập tay bên dưới.</div>';const el=$('#sg-'+k);if(el){el.innerHTML=h;el.classList.add('on')}}
+function calcFood(f,k){const F=FOOD[k];if(!F)return;const g=parseFloat(String(f.elements.q.value).replace(',','.'))||0,r=v=>Math.round(v*g/10)/10;f.elements.k.value=Math.round(F.k*g/100);f.elements.p.value=r(F.p);f.elements.c.value=r(F.c);f.elements.f.value=r(F.f)}
+function pickFood(k,i){const x=(SUG[k]||[])[i],f=document.querySelector(`form[data-f="${k}"]`);if(!x||!f)return;f.elements.n.value=x.n;
+ if(x.t=='r'){FOOD[k]=null;f.elements.q.value=x.q;f.elements.k.value=x.k;f.elements.p.value=x.p;f.elements.c.value=x.c||'';f.elements.f.value=x.f||''}else{FOOD[k]={k:x.k,p:x.p,c:x.c,f:x.f};f.elements.q.value=x.g;calcFood(f,k)}
+ f.elements.s.value='';const el=$('#sg-'+k);if(el)el.classList.remove('on');f.elements.q.focus()}
+document.addEventListener('input',e=>{const t=e.target,f=t.closest&&t.closest('form[data-f]');if(!f)return;const k=f.dataset.f;
+ if(t.matches('[data-q]')){clearTimeout(STM[k]);const q=t.value.trim();if(q.length<2){$('#sg-'+k).classList.remove('on');return}sgPaint(k,q);
+  if(q.length>=3)STM[k]=setTimeout(async()=>{const o=await offSearch(q);if(f.elements.s.value.trim()===q)sgPaint(k,q,o)},450)}
+ else if(t.name==='q'&&FOOD[k])calcFood(f,k);else if(['k','p','c','f'].includes(t.name)&&FOOD[k])FOOD[k]=null});
+document.addEventListener('click',e=>{const b=e.target.closest('.sgi');if(b){pickFood(b.dataset.k,+b.dataset.i);return}if(!e.target.closest('form[data-f]'))document.querySelectorAll('.sg.on').forEach(x=>x.classList.remove('on'))});
 const OPEN=new Set();let RT;
 document.addEventListener('toggle',e=>{const k=e.target.dataset&&e.target.dataset.k;if(k){e.target.open?OPEN.add(k):OPEN.delete(k)}},true);
 const ikey=i=>{const f=i.closest('form');return i.dataset.p?'p'+i.dataset.p:i.dataset.bk?'b'+i.dataset.bk:f&&i.name&&(f.dataset.f||f.hasAttribute('data-fbl'))?(f.dataset.f||'fbl')+':'+i.name:''};
 function snap(){const a=document.activeElement,o={v:{},f:a&&a.closest&&a.closest('#app')?ikey(a):'',s:0,e:0};document.querySelectorAll('#app input').forEach(i=>{const k=ikey(i);if(k&&i.type!='file')o.v[k]=i.value});if(o.f){o.s=a.selectionStart;o.e=a.selectionEnd}return o}
 function restore(o){document.querySelectorAll('#app input').forEach(i=>{const k=ikey(i);if(!k||i.type=='file')return;if(k in o.v)i.value=o.v[k];if(k===o.f){i.focus();try{i.setSelectionRange(o.s,o.e)}catch(e){}}})}
-function render(reset){const sn=reset?null:snap(),y=scrollY,d=day(cur),P=S.profile,T=tot(d),dt=parse(cur),wk=dt.getDay(),we=wk==0||wk==6,tb=tab||(we?'we':'wd');
+function render(reset){if(reset)for(const k in FOOD)delete FOOD[k];const sn=reset?null:snap(),y=scrollY,d=day(cur),P=S.profile,T=tot(d),dt=parse(cur),wk=dt.getDay(),we=wk==0||wk==6,tb=tab||(we?'we':'wd');
  const lw=lastW(cur),cw=d.w!=null?d.w:lw,left=CAL-T.k,over=T.k>CAL,mn=menuFor(tb),pdone=HAB.filter(h=>chk(h[0],d,T)).length;
  let h=`<div class="card top"><div><h1>🌸 Nhật ký giảm cân</h1><div style="color:var(--ink2);font-size:14px;margin-top:4px"><b style="color:var(--ink);font-size:17px">${DOW[wk]}, ${dt.toLocaleDateString('vi-VN')}</b> <span class="badge ${we?'we':''}">${we?'Cuối tuần':'Ngày thường'}</span></div></div>
  <div class="nav"><button data-a="go:-1">‹ Hôm trước</button><button class="pri" data-a="go:0">Hôm nay</button><button data-a="go:1">Hôm sau ›</button><input type="date" data-date value="${cur}" style="width:auto"></div></div>`;
@@ -198,13 +257,13 @@ function render(reset){const sn=reset?null:snap(),y=scrollY,d=day(cur),P=S.profi
  for(const[k,em,nm]of MEALS){const L=d.meals[k],mt=L.filter(x=>!x.dup).reduce((a,x)=>({k:a.k+x.k,p:a.p+x.p}),{k:0,p:0}),e=ED[k]||{},ei=e.id?L.find(x=>x.id==e.id):null;
   h+=`<div class="meal"><i class="dot"></i><div class="mc"><div class="mh"><div>${em} ${nm}</div><span>${nf(mt.k)} kcal · ${nf(mt.p)}g protein</span></div>`;
   h+=L.length?L.map(x=>`<div class="item">${x.photo?`<img src="${x.photo}" alt="">`:''}<div class="t"><b style="${x.dup?'text-decoration:line-through;opacity:.6':''}">${esc(x.n)}</b>${x.src?`<span class="chip" style="background:var(--rose)">YAZIO${x.inc?' · chưa đầy đủ':''}</span>`:''}${x.dup?'<span class="chip">trùng YAZIO, không tính</span>':''}<span>${esc(x.q||'')} · ${nf(x.k)} kcal · ${nf(x.p)}g protein${x.c||x.f?` · C ${nf(x.c||0)}g · F ${nf(x.f||0)}g`:''}</span></div>${x.src?'':`<button class="sm" data-a="edit:${k}:${x.id}">✏️</button><button class="sm" data-a="del:${k}:${x.id}">🗑️</button>`}</div>`).join(''):`<div style="font-size:13px;color:var(--ink2)">Chưa có món nào.</div>`;
-  h+=`<form class="form" data-f="${k}"><input name="n" placeholder="Tên món" required value="${ei?esc(ei.n):''}" class="full"><input name="q" placeholder="Khối lượng / khẩu phần" value="${ei?esc(ei.q||''):''}"><input name="k" type="number" min="0" step="any" placeholder="kcal" required value="${ei?ei.k:''}"><input name="p" type="number" min="0" step="any" placeholder="Protein (g)" value="${ei?ei.p:''}"><input name="c" type="number" min="0" step="any" placeholder="Carb (g)" value="${ei&&ei.c?ei.c:''}"><input name="f" type="number" min="0" step="any" placeholder="Fat (g)" value="${ei&&ei.f?ei.f:''}"><input type="file" accept="image/*" data-photo="${k}"><div id="pv-${k}">${e.photo?`<img src="${e.photo}" alt="">`:''}</div><div class="full" style="display:flex;gap:8px"><button class="pri" type="submit">${ei?'Lưu thay đổi':'＋ Thêm món'}</button>${ei?`<button type="button" data-a="cancel:${k}">Hủy</button>`:''}</div></form></div></div>`}
+  h+=`<form class="form" data-f="${k}"><input name="s" data-q="${k}" class="full" placeholder="🔍 Tìm món để tự tính calories (cơm, ức gà, phở, sữa chua…)" autocomplete="off"><div class="sg" id="sg-${k}"></div><input name="n" placeholder="Tên món" required value="${ei?esc(ei.n):''}" class="full"><input name="q" placeholder="Khối lượng (g) / khẩu phần" value="${ei?esc(ei.q||''):''}"><input name="k" type="number" min="0" step="any" placeholder="kcal" required value="${ei?ei.k:''}"><input name="p" type="number" min="0" step="any" placeholder="Protein (g)" value="${ei?ei.p:''}"><input name="c" type="number" min="0" step="any" placeholder="Carb (g)" value="${ei&&ei.c?ei.c:''}"><input name="f" type="number" min="0" step="any" placeholder="Fat (g)" value="${ei&&ei.f?ei.f:''}"><label class="fbtn">📷 Chọn ảnh món<input type="file" accept="image/*" data-photo="${k}" hidden></label><div id="pv-${k}">${e.photo?`<img src="${e.photo}" alt="">`:''}</div><div class="full" style="display:flex;gap:8px"><button class="pri" type="submit">${ei?'Lưu thay đổi':'＋ Thêm món'}</button>${ei?`<button type="button" data-a="cancel:${k}">Hủy</button>`:''}</div></form></div></div>`}
  h+=`<div class="grid"><div class="stat"><span>Tổng calories</span><div class="num">${nf(T.k)}</div></div><div class="stat"><span>Tổng protein</span><div class="num">${nf(T.p)}g</div></div><div class="stat"><span>Calories còn lại</span><div class="num" style="${over?'color:var(--chili)':''}">${over?'−':''}${nf(Math.abs(left))}</div></div><div class="stat"><span>Protein đạt được</span><div class="num">${Math.round(P.protein?T.p/P.protein*100:0)}%</div></div><div class="stat"><span>Tổng carb</span><div class="num">${nf(T.c)}g</div></div><div class="stat"><span>Tổng fat</span><div class="num">${nf(T.f)}g</div></div></div></div>`;
  h+=`<div class="card"><h2>✅ Vận động & thói quen</h2><div class="grid" style="align-items:end;margin-bottom:6px"><label><small>Số bước thực tế hôm nay</small><input type="number" min="0" data-steps value="${d.steps||''}" placeholder="0"></label><div>${bar(d.steps,SMAX,d.steps>=SMIN?'good':'')}<small style="color:var(--ink2);font-size:12px">${nf(d.steps)} / ${nf(SMAX)} bước</small></div></div>`;
  h+=HAB.map(x=>`<label class="row"><input type="checkbox" data-c="${x[0]}" ${chk(x[0],d,T)?'checked':''}> <span>${x[1]} ${x[2]}</span></label>`).join('');
  h+=`<div style="margin-top:8px;font-weight:700">Hoàn thành: ${pdone}/${HAB.length} (${Math.round(pdone/HAB.length*100)}%)</div>${bar(pdone,HAB.length,'good')}</div>`;
  h+=`<div class="card"><div class="top"><h2>📈 Cân nặng: dự kiến và thực tế</h2><div class="nav">${[['week','Tuần'],['month','Tháng'],['all','Toàn bộ']].map(r=>`<button class="sm ${range==r[0]?'on':''}" data-a="range:${r[0]}">${r[1]}</button>`).join('')}</div></div>${wchart()}<div class="legend">━━ <b style="color:#ff6699">Thực tế</b> &nbsp; ╍╍ <b style="color:#bf4c73">Dự kiến</b> (từ ${f1(P.startW)} kg đến ${f1(P.goalW)} kg, hạn ${parse(P.endDate).toLocaleDateString('vi-VN')})</div></div>
- <div class="g2"><div class="card chart"><h2>💪 Protein</h2>${donut(T.p,P.protein,'#ff6699')}<div class="legend">Đã nạp: <b>${nf(T.p)}g</b><br>Còn thiếu: <b>${nf(Math.max(0,P.protein-T.p))}g</b><br>Mục tiêu: <b>${nf(P.protein)}g</b></div></div>
+ ${wkcard()}<div class="g2"><div class="card chart"><h2>💪 Protein</h2>${donut(T.p,P.protein,'#ff6699')}<div class="legend">Đã nạp: <b>${nf(T.p)}g</b><br>Còn thiếu: <b>${nf(Math.max(0,P.protein-T.p))}g</b><br>Mục tiêu: <b>${nf(P.protein)}g</b></div></div>
  <div class="card chart"><h2>🔥 Calories</h2>${donut(T.k,CAL,over?'#c2504f':'#ff6699')}<div class="legend">Đã nạp: <b>${nf(T.k)} kcal</b><br>${over?'Vượt':'Còn lại'}: <b>${nf(Math.abs(left))} kcal</b><br>Giới hạn: <b>${nf(CAL)} kcal</b></div></div></div>`;
  h+=`<div class="card"><div class="top"><h2>🍱 Thực đơn gợi ý</h2><div class="nav"><button class="sm ${tb=='wd'?'on':''}" data-a="tab:wd">Ngày thường</button><button class="sm ${tb=='we'?'on':''}" data-a="tab:we">Cuối tuần</button></div></div>
  <div style="font-size:13px;color:var(--ink2);margin-bottom:6px">${tb=='wd'?'Món đơn giản, nấu trước hoặc mang đi làm.':'Món đa dạng hơn, có thời gian nấu tại nhà.'} Gợi ý đổi theo ngày.</div>
@@ -215,17 +274,17 @@ function render(reset){const sn=reset?null:snap(),y=scrollY,d=day(cur),P=S.profi
 function toast(m){const t=$('#toast');t.textContent=m;t.className='on';clearTimeout(toast.t);toast.t=setTimeout(()=>t.className='',1800)}
 function shrink(f,cb){const r=new FileReader();r.onload=e=>{const im=new Image();im.onload=()=>{const s=Math.min(1,480/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=im.width*s;c.height=im.height*s;c.getContext('2d').drawImage(im,0,0,c.width,c.height);cb(c.toDataURL('image/jpeg',.6))};im.src=e.target.result};r.readAsDataURL(f)}
 document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b)return;const[a,x,y]=b.dataset.a.split(':'),d=day(cur);
- if(a=='go'){cur=x=='0'?iso(new Date()):add(cur,+x)}
+ if(a=='go'){cur=x=='0'?iso(new Date()):add(cur,+x);WO=0}
  else if(a=='range')range=x;else if(a=='tab')tab=x;
  else if(a=='del'){if(!confirm('Xóa món này?'))return;d.meals[x]=d.meals[x].filter(i=>i.id!=y);save()}
  else if(a=='edit')ED[x]={id:y,photo:(d.meals[x].find(i=>i.id==y)||{}).photo||''};
  else if(a=='cancel')delete ED[x];
  else if(a=='add'){const h=DISH.find(i=>i.id==x);d.meals[y].push(it(h.n,h.q,h.k,h.p));save();toast('Đã thêm "'+h.n+'" vào nhật ký')}
  else if(a=='wipe'){if(!confirm('Xóa toàn bộ dữ liệu mẫu và bắt đầu từ đầu?'))return;S.sample=false;S.days={};save(cur,false)}
- else if(a=='yzc'){yzConnect();return}else if(a=='yzs'){yzSync();return}else if(a=='yzw'){yzWeek();return}else if(a=='fbt'){fbTest();return}else if(a=='fbo'){sessionStorage.removeItem('wl_fb');FB.info='';FB.msg='';FB.st='idle'}
- render(a=='go'||a=='edit'||a=='cancel');if(a=='go')yzAuto()});
+ else if(a=='yzc'){yzConnect();return}else if(a=='yzs'){yzSync();return}else if(a=='yzw'){yzWeek();return}else if(a=='yza'){yzAll();return}else if(a=='wk'){WO=x=='0'?0:WO+ +x}else if(a=='pick'){cur=x;WO=0}else if(a=='fbt'){fbTest();return}else if(a=='fbo'){sessionStorage.removeItem('wl_fb');FB.info='';FB.msg='';FB.st='idle'}
+ render(['go','edit','cancel','pick'].includes(a));if(a=='go')yzAuto()});
 document.addEventListener('change',e=>{const t=e.target;if(t.closest('form[data-f],form[data-fbl]')&&!t.matches('[data-photo]'))return;const d=day(cur);
- if(t.matches('[data-date]')){if(t.value){cur=t.value;setTimeout(yzAuto,0)}}
+ if(t.matches('[data-date]')){if(t.value){cur=t.value;WO=0;setTimeout(yzAuto,0)}}
  else if(t.matches('[data-w]')){d.w=t.value===''?null:parseFloat(t.value);save()}
  else if(t.matches('[data-steps]')){d.steps=Math.max(0,parseInt(t.value)||0);save()}
  else if(t.matches('[data-c]')){d.chk[t.dataset.c]=t.checked;save()}
@@ -234,14 +293,17 @@ document.addEventListener('change',e=>{const t=e.target;if(t.closest('form[data-
  else if(t.matches('[data-photo]')){const k=t.dataset.photo,f=t.files[0];if(!f)return;shrink(f,u=>{ED[k]=ED[k]||{};ED[k].photo=u;$('#pv-'+k).innerHTML=`<img src="${u}" alt="">`});return}
  clearTimeout(RT);RT=setTimeout(()=>render(t.matches('[data-date]')),200)});
 document.addEventListener('submit',async e=>{if(e.target.matches('[data-fbl]')){e.preventDefault();const em=e.target.elements.em.value.trim(),pw=e.target.elements.pw.value,b=e.target.querySelector('button');b.disabled=true;b.textContent='Đang đăng nhập…';FB.msg='';
-  try{await fbLogin(em,pw);FB.info='✅ Đã đăng nhập '+em;await fbPull()}catch(x){FB.info='';FB.msg=x.message;render()}return}
+  try{await fbLogin(em,pw);FB.info='✅ Đã đăng nhập '+em;await fbPull();yzBoot()}catch(x){FB.info='';FB.msg=x.message;render()}return}
  const f=e.target.closest('[data-f]');if(!f)return;e.preventDefault();const k=f.dataset.f,d=day(cur),v=n=>f.elements[n].value.trim(),ed=ED[k]||{};
- const x=it(v('n'),v('q'),v('k'),v('p'),ed.photo,v('c'),v('f'));
+ const qv=FOOD[k]&&/^[\d.,]+$/.test(v('q'))?v('q')+' g':v('q'),x=it(v('n'),qv,v('k'),v('p'),ed.photo,v('c'),v('f'));
  if(ed.id){const i=d.meals[k].findIndex(z=>z.id==ed.id);if(i>-1){x.id=d.meals[k][i].id;d.meals[k][i]=x}}else d.meals[k].push(x);
  delete ED[k];save();render(true)});
 render();
 fbPull();
-if(BK.url)yzApi('/api/yazio/status').then(s=>{YZ.st=!s.configured?'error':s.connected?'connected':'idle';YZ.msg=s.configured?'':'Server chưa cấu hình tài khoản YAZIO.'}).catch(e=>{YZ.st='error';YZ.msg=e.message}).then(()=>{render();yzAuto()});
+function yzBoot(){if(!BK.url)return;fetch(BK.url.replace(/\/$/,'')+'/healthz').catch(()=>{});
+ if(FB_API_KEY&&!fbS()&&!BK.key){YZ.st='idle';render();return}
+ yzApi('/api/yazio/status').then(s=>{YZ.st=!s.configured?'error':s.connected?'connected':'idle';YZ.msg=s.configured?'':'Server chưa cấu hình tài khoản YAZIO.'}).catch(e=>{YZ.st='error';YZ.msg=e.message}).then(()=>{render();yzAuto()})}
+yzBoot();
 </script>
 </body>
 </html>
