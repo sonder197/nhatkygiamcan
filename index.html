@@ -161,8 +161,13 @@ async function fbPull(){if(FB.st=='off')return;if(FB_API_KEY&&!fbS()){FB.st='idl
 const BACKEND_URL='https://nhatkygiamcan-backend.onrender.com';
 const BK={url:BACKEND_URL,key:''};localStorage.removeItem('wl_backend');
 const YZ={st:BK.url?'idle':'off',msg:'',last:{},prog:'',info:''},YT={off:'Chưa cấu hình backend',idle:'Chưa kết nối',connected:'Connected',syncing:'Syncing…',synced:'Synced',error:'Error'};
-async function yzApi(p,method='GET'){if(!BK.url)throw new Error('Chưa nhập địa chỉ backend.');const h={};if(BK.key)h['x-app-key']=BK.key;if(FB_API_KEY&&fbS()){try{h.Authorization='Bearer '+await fbTok()}catch(e){}}
- const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),90000);let r;try{r=await fetch(BK.url.replace(/\/$/,'')+p,{method,headers:h,signal:ac.signal})}catch(e){clearTimeout(tm);throw new Error(e.name=='AbortError'?'Backend phản hồi quá lâu (gói miễn phí của Render cần khoảng 1 phút để thức dậy, hãy thử lại).':'Không kết nối được backend.')}clearTimeout(tm);let j={};try{j=await r.json()}catch(e){}if(!r.ok)throw new Error(j.error||'Backend lỗi HTTP '+r.status);return j}
+async function yzWake(){YZ.prog='Backend đang khởi động (gói Free của Render cần khoảng 1 phút)…';render();let ok=false;for(let i=0;i<9&&!ok;i++){try{ok=(await fetch(BK.url.replace(/\/$/,'')+'/healthz',{cache:'no-store'})).ok}catch(e){await new Promise(r=>setTimeout(r,5000))}}YZ.prog='';return ok}
+async function yzApi(p,method='GET',retried){if(!BK.url)throw new Error('Chưa nhập địa chỉ backend.');const h={};if(BK.key)h['x-app-key']=BK.key;if(FB_API_KEY&&fbS()){try{h.Authorization='Bearer '+await fbTok()}catch(e){}}
+ const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),90000);let r;try{r=await fetch(BK.url.replace(/\/$/,'')+p,{method,headers:h,signal:ac.signal})}catch(e){clearTimeout(tm);
+  if(e.name=='AbortError')throw new Error('Backend phản hồi quá lâu, hãy thử lại sau ít phút.');
+  if(!retried){await yzWake();return yzApi(p,method,true)}
+  throw new Error('Không kết nối được backend. Trang đang mở từ "'+location.origin+'". Kiểm tra: (1) mở '+BK.url+'/healthz phải thấy {"ok":true}; (2) trên Render, ALLOWED_ORIGIN phải đúng https://sonder197.github.io và bạn phải mở trang từ địa chỉ GitHub Pages (mở file trực tiếp từ máy sẽ bị chặn); (3) xem tab Logs trên Render nếu deploy lỗi.')}
+ clearTimeout(tm);let j={};try{j=await r.json()}catch(e){}if(!r.ok)throw new Error(j.error||'Backend lỗi HTTP '+r.status);return j}
 async function yzConnect(){YZ.st='syncing';YZ.msg='';render();try{await yzApi('/api/yazio/connect','POST');YZ.st='connected'}catch(e){YZ.st='error';YZ.msg=e.message}render()}
 async function yzSync(k=cur,quiet){YZ.st='syncing';YZ.msg='';if(!quiet)render();try{const j=await yzApi('/api/yazio/diary?date='+k);applyYazio(k,j);YZ.last[k]=Date.now();YZ.st='synced'}catch(e){YZ.st='error';YZ.msg=e.message}render()}
 async function yzWeek(){for(let i=0;i<7;i++){await yzSync(add(cur,-i),true);if(YZ.st=='error')break}}
